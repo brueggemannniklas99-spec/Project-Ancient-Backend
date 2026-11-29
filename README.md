@@ -1,6 +1,6 @@
-# Chapter3Launcher Backend
+# Project Ancient Backend
 
-A small account API for Chapter3Launcher using Node.js, Express and PostgreSQL.
+A small account API for Project Ancient using Node.js, Express and PostgreSQL.
 
 ## API routes
 
