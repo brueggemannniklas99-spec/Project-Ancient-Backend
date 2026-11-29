@@ -67,6 +67,12 @@ async function initializeDatabase() {
     );
   `);
 
+  // Migration for databases where the table already exists.
+  await pool.query(`
+    ALTER TABLE reload_account_jobs
+    ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+  `);
+
   await pool.query(`
     CREATE INDEX IF NOT EXISTS reload_account_jobs_status_created_idx
     ON reload_account_jobs (status, created_at);
