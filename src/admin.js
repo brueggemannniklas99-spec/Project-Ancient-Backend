@@ -32,7 +32,12 @@ const cosmeticSchema = z.object({
   cosmeticKey: z.string().trim().min(2).max(100),
   name: z.string().trim().min(1).max(100),
   type: z.enum([
-    "outfit", "backpack", "pickaxe", "emote", "glider", "wrap"
+    "outfit",
+    "backpack",
+    "pickaxe",
+    "emote",
+    "glider",
+    "wrap"
   ]),
   description: z.string().max(2000).optional().default(""),
   assetKey: z.string().trim().min(1).max(200)
@@ -54,8 +59,12 @@ router.get("/", async (_req, res, next) => {
     const [users, cosmetics, offers, wallets] = await Promise.all([
       pool.query("SELECT COUNT(*) FROM launcher_users"),
       pool.query("SELECT COUNT(*) FROM cosmetics"),
-      pool.query("SELECT COUNT(*) FROM shop_offers WHERE enabled = TRUE"),
-      pool.query("SELECT COALESCE(SUM(balance), 0) AS total FROM player_wallets")
+      pool.query(
+        "SELECT COUNT(*) FROM shop_offers WHERE enabled = TRUE"
+      ),
+      pool.query(
+        "SELECT COALESCE(SUM(balance), 0) AS total FROM player_wallets"
+      )
     ]);
 
     res.json({
@@ -88,13 +97,38 @@ router.get("/cosmetics", async (_req, res, next) => {
   }
 });
 
+// GET /api/admin/offers
+// Returns active AND disabled shop offers.
+router.get("/offers", async (_req, res, next) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        so.id AS offer_id,
+        so.cosmetic_id,
+        so.price,
+        so.enabled,
+        c.name,
+        c.cosmetic_key,
+        c.type
+      FROM shop_offers so
+      INNER JOIN cosmetics c ON c.id = so.cosmetic_id
+      ORDER BY so.id DESC
+    `);
+
+    res.json({ offers: result.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // POST /api/admin/cosmetics
 router.post("/cosmetics", async (req, res, next) => {
   const parsed = cosmeticSchema.safeParse(req.body);
 
   if (!parsed.success) {
     return res.status(400).json({
-      error: parsed.error.issues[0]?.message || "Invalid cosmetic data."
+      error: parsed.error.issues[0]?.message ||
+        "Invalid cosmetic data."
     });
   }
 
@@ -125,6 +159,7 @@ router.post("/cosmetics", async (req, res, next) => {
         error: "This cosmetic key already exists."
       });
     }
+
     next(error);
   }
 });
@@ -165,8 +200,11 @@ router.post("/offers", async (req, res, next) => {
 });
 
 // PATCH /api/admin/offers/:id
+// Enable or disable an offer without deleting it.
 router.patch("/offers/:id", async (req, res, next) => {
-  const id = z.coerce.number().int().positive().safeParse(req.params.id);
+  const id = z.coerce.number().int().positive()
+    .safeParse(req.params.id);
+
   const enabled = z.boolean().safeParse(req.body.enabled);
 
   if (!id.success || !enabled.success) {
@@ -185,7 +223,9 @@ router.patch("/offers/:id", async (req, res, next) => {
     );
 
     if (result.rowCount === 0) {
-      return res.status(404).json({ error: "Offer not found." });
+      return res.status(404).json({
+        error: "Offer not found."
+      });
     }
 
     res.json({
@@ -222,7 +262,9 @@ router.post("/wallet/grant", async (req, res, next) => {
     );
 
     if (result.rowCount === 0) {
-      return res.status(404).json({ error: "Player not found." });
+      return res.status(404).json({
+        error: "Player not found."
+      });
     }
 
     res.json({
