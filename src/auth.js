@@ -210,6 +210,59 @@ router.post("/login", authLimiter, async (req, res, next) => {
   }
 });
 
+// VEXORA → RELOAD ACCOUNT LINK
+router.get(
+  "/reload-link",
+  authenticate,
+  authLimiter,
+  async (req, res) => {
+    try {
+      const linkSecret = process.env.RELOAD_LINK_SECRET;
+
+      if (!linkSecret || linkSecret.length < 32) {
+        return res.status(503).json({
+          error: "Reload account linking is not configured."
+        });
+      }
+
+      if (
+        !req.user?.sub ||
+        !req.user?.username ||
+        !req.user?.email
+      ) {
+        return res.status(401).json({
+          error: "The VEXORA session is missing required account details."
+        });
+      }
+
+      const linkToken = jwt.sign(
+        {
+          sub: String(req.user.sub),
+          username: req.user.username,
+          email: req.user.email
+        },
+        linkSecret,
+        {
+          expiresIn: "120s",
+          issuer: "vexora-account-api",
+          audience: "reload-account-link"
+        }
+      );
+
+      return res.json({
+        linkToken,
+        expiresIn: 120
+      });
+    } catch (error) {
+      console.error("Reload link token error:", error);
+
+      return res.status(500).json({
+        error: "Could not create the Reload account link."
+      });
+    }
+  }
+);
+
 // CURRENT USER
 router.get("/me", authenticate, async (req, res, next) => {
   try {
