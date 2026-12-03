@@ -95,7 +95,6 @@ router.post("/register", authLimiter, async (req, res, next) => {
         [user.id, user.username]
       );
 
-      // Queue a Reload account creation job.
       await client.query(
         `INSERT INTO reload_account_jobs
           (launcher_user_id, username, email)
@@ -207,6 +206,54 @@ router.post("/login", authLimiter, async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+});
+
+// VEXORA -> RELOAD ACCOUNT LINK
+router.get("/reload-link", authLimiter, authenticate, async (req, res) => {
+  try {
+    const linkSecret = process.env.RELOAD_LINK_SECRET;
+
+    if (!linkSecret || linkSecret.length < 32) {
+      return res.status(503).json({
+        error: "Account linking is not configured."
+      });
+    }
+
+    if (
+      !req.user?.sub ||
+      !req.user?.username ||
+      !req.user?.email
+    ) {
+      return res.status(401).json({
+        error: "Invalid VEXORA account."
+      });
+    }
+
+    const linkToken = jwt.sign(
+      {
+        sub: String(req.user.sub),
+        username: req.user.username,
+        email: req.user.email
+      },
+      linkSecret,
+      {
+        expiresIn: "120s",
+        issuer: "vexora-account-api",
+        audience: "reload-account-link"
+      }
+    );
+
+    return res.json({
+      linkToken,
+      expiresIn: 120
+    });
+  } catch (error) {
+    console.error("Reload account linking error:", error);
+
+    return res.status(500).json({
+      error: "Could not create account link."
+    });
   }
 });
 
