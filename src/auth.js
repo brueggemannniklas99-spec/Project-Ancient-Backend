@@ -20,15 +20,10 @@ const authLimiter = rateLimit({
 });
 
 const registerSchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .min(3)
-    .max(24)
-    .regex(
-      /^[A-Za-z0-9_]+$/,
-      "Username can contain only letters, numbers and underscores."
-    ),
+  username: z.string().trim().min(3).max(24).regex(
+    /^[A-Za-z0-9_]+$/,
+    "Username can contain only letters, numbers and underscores."
+  ),
   email: z.string().trim().email().max(254),
   password: z.string().min(10).max(72)
 });
@@ -39,17 +34,24 @@ const loginSchema = z.object({
 });
 
 function createAccessToken(user) {
+  const secret = process.env.JWT_SECRET;
+
+  if (!secret || secret.length < 32) {
+    throw new Error("JWT_SECRET is missing or too short.");
+  }
+
   return jwt.sign(
     {
       sub: String(user.id),
       username: user.username,
       email: user.email
     },
-    process.env.JWT_SECRET,
+    secret,
     {
       expiresIn: "8h",
       issuer: "chapter3launcher-api",
-      audience: "chapter3launcher"
+      audience: "chapter3launcher",
+      algorithm: "HS256"
     }
   );
 }
@@ -209,54 +211,6 @@ router.post("/login", authLimiter, async (req, res, next) => {
   }
 });
 
-// VEXORA -> RELOAD ACCOUNT LINK
-router.get("/reload-link", authLimiter, authenticate, async (req, res) => {
-  try {
-    const linkSecret = process.env.RELOAD_LINK_SECRET;
-
-    if (!linkSecret || linkSecret.length < 32) {
-      return res.status(503).json({
-        error: "Account linking is not configured."
-      });
-    }
-
-    if (
-      !req.user?.sub ||
-      !req.user?.username ||
-      !req.user?.email
-    ) {
-      return res.status(401).json({
-        error: "Invalid VEXORA account."
-      });
-    }
-
-    const linkToken = jwt.sign(
-      {
-        sub: String(req.user.sub),
-        username: req.user.username,
-        email: req.user.email
-      },
-      linkSecret,
-      {
-        expiresIn: "120s",
-        issuer: "vexora-account-api",
-        audience: "reload-account-link"
-      }
-    );
-
-    return res.json({
-      linkToken,
-      expiresIn: 120
-    });
-  } catch (error) {
-    console.error("Reload account linking error:", error);
-
-    return res.status(500).json({
-      error: "Could not create account link."
-    });
-  }
-});
-
 // CURRENT USER
 router.get("/me", authenticate, async (req, res, next) => {
   try {
@@ -303,5 +257,63 @@ router.get("/me", authenticate, async (req, res, next) => {
     next(error);
   }
 });
+
+// RELOAD ACCOUNT-LINK ASSERTION
+router.get(
+  "/reload-link",
+  authLimiter,
+  authenticate,
+  async (req, res) => {
+    try {
+      const secret = process.env.RELOAD_LINK_SECRET;
+
+      if (!secret || secret.length < 32) {
+        return res.status(503).json({
+          error: "Reload account linking is not configured."
+        });
+      }
+
+      const userResult = await pool.query(
+        `SELECT id, username, email
+         FROM launcher_users
+         WHERE id = $1
+         LIMIT 1`,
+        [req.user.sub]
+      );
+
+      const user = userResult.rows[0];
+
+      if (!user) {
+        return res.status(401).json({
+          error: "Account no longer exists."
+        });
+      }
+
+      const linkToken = jwt.sign(
+        {
+          sub: String(user.id),
+          username: user.username,
+          email: user.email
+        },
+        secret,
+        {
+          expiresIn: "120s",
+          issuer: "vexora-account-api",
+          audience: "reload-account-link",
+          algorithm: "HS256"
+        }
+      );
+
+      return res.json({
+        linkToken,
+        expiresIn: 120
+      });
+    } catch {
+      return res.status(500).json({
+        error: "Could not create the Reload account-link assertion."
+      });
+    }
+  }
+);
 
 module.exports = router;
