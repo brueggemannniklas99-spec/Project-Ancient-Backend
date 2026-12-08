@@ -7,20 +7,17 @@ const { pool } = require("./database");
 const router = express.Router();
 
 function verifyWorker(req, res, next) {
-  const expected = process.env.RELOAD_WORKER_SECRET;
+  const expected = process.env.RELOAD_WORKER_SECRET || "";
   const authorization = req.headers.authorization || "";
   const supplied = authorization.startsWith("Bearer ")
     ? authorization.slice(7)
     : "";
 
-  if (!expected || expected.length < 32 || !supplied) {
-    return res.status(401).json({ error: "Unauthorized." });
-  }
-
   const expectedBuffer = Buffer.from(expected);
   const suppliedBuffer = Buffer.from(supplied);
 
   if (
+    expectedBuffer.length < 32 ||
     expectedBuffer.length !== suppliedBuffer.length ||
     !crypto.timingSafeEqual(expectedBuffer, suppliedBuffer)
   ) {
@@ -49,14 +46,16 @@ router.post("/claim", async (_req, res, next) => {
       SET
         status = 'processing',
         attempts = jobs.attempts + 1
-      FROM next_job
+      FROM next_job, launcher_users AS u
       WHERE jobs.id = next_job.id
+        AND u.id::text = jobs.launcher_user_id
       RETURNING
         jobs.id,
         jobs.launcher_user_id,
         jobs.username,
         jobs.email,
-        jobs.attempts
+        jobs.attempts,
+        u.password_hash
     `);
 
     if (result.rowCount === 0) {
@@ -69,7 +68,7 @@ router.post("/claim", async (_req, res, next) => {
   }
 });
 
-// Mark a job as successfully completed.
+// Mark a job as completed.
 router.post("/complete", async (req, res, next) => {
   try {
     const parsed = z.object({
@@ -105,7 +104,7 @@ router.post("/complete", async (req, res, next) => {
   }
 });
 
-// Retry a failed job, up to five attempts.
+// Retry failed jobs, up to five attempts.
 router.post("/fail", async (req, res, next) => {
   try {
     const parsed = z.object({
@@ -120,12 +119,21 @@ router.post("/fail", async (req, res, next) => {
     const result = await pool.query(
       `UPDATE reload_account_jobs
        SET
-         status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'pending' END,
+         status = CASE
+           WHEN attempts >= 5 THEN 'failed'
+           ELSE 'pending'
+         END,
          error_message = $2,
-         processed_at = CASE WHEN attempts >= 5 THEN NOW() ELSE NULL END
+         processed_at = CASE
+           WHEN attempts >= 5 THEN NOW()
+           ELSE NULL
+         END
        WHERE id = $1 AND status = 'processing'
        RETURNING status`,
-      [parsed.data.jobId, parsed.data.error || "Reload account creation failed."]
+      [
+        parsed.data.jobId,
+        parsed.data.error || "Reload account creation failed."
+      ]
     );
 
     if (result.rowCount === 0) {
